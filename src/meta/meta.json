@@ -10,5 +10,9 @@
   "work": {
     "title": "Work",
     "description": "Web development portfolio by Mike Tropea. View completed projects including custom websites, responsive designs, and branding for diverse clients."
+  },
+  "randomizer": {
+    "title": "The Randomizer",
+    "description": "Spin five wheels to get a random cooking challenge: a protein, produce, a piece of equipment, a style, and a time limit."
   }
 }

@@ -165,6 +165,67 @@
     }
   }
 
+  // Randomizer
+  .randomizer {
+    --slot-height: 84px;
+    --wheel-gap: 1rem;
+    --arrow-size: 20px;
+
+    // Both rows join into a single row of five
+    &__machine {
+      grid-template-columns: repeat(5, 1fr);
+      gap: var(--wheel-gap);
+      padding: 1.5rem calc(var(--arrow-size) + 1rem);
+    }
+
+    &__row {
+      display: grid;
+      grid-template-columns: subgrid;
+      grid-column: span 3;
+      padding-inline: 0;
+
+      &::before {
+        left: calc((var(--arrow-size) + 1rem) * -1);
+      }
+
+      &::after {
+        right: calc((var(--arrow-size) + 1rem) * -1);
+      }
+
+      &:first-child::after,
+      &:last-child::before {
+        display: none;
+      }
+
+      &:last-child {
+        grid-column: span 2;
+      }
+    }
+
+    &__intro,
+    &__controls {
+      margin-bottom: 1.5rem;
+    }
+
+    &__controls {
+      margin-top: 1.5rem;
+    }
+
+    &__summary {
+      min-height: 3lh;
+    }
+  }
+
+  .wheel {
+    &__title {
+      font-size: 0.9rem;
+    }
+
+    &__panel {
+      font-size: clamp(0.95rem, 1.6vw, 1.1rem);
+    }
+  }
+
   // Work item
   .work-item {
     &__name {

@@ -1,0 +1,16 @@
+---
+import { randomizerCategories } from '@/data/randomizer'
+
+import Layout from '@/layouts/Layout.astro'
+import PageWrapper from '@/components/pages/PageWrapper.astro'
+import Randomizer from '@/components/pages/randomizer/Randomizer.vue'
+---
+
+<Layout>
+  <PageWrapper title="The Randomizer" className="randomizer">
+    <p class="randomizer__intro">
+      Spin the wheels to get your next cooking challenge.
+    </p>
+    <Randomizer categories={randomizerCategories} client:load />
+  </PageWrapper>
+</Layout>
