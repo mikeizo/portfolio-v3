@@ -177,3 +177,173 @@ test.describe('randomizer on a phone', () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore)
   })
 })
+
+test.describe('randomizer word editor', () => {
+  const editButton = (page: Page) => page.getByRole('button', { name: 'Edit wheels' })
+  const editor = (page: Page) => page.getByRole('dialog', { name: 'Edit the wheels' })
+  const word = (page: Page, title: string, n: number) =>
+    editor(page).getByRole('textbox', { name: `${title}, word ${n}`, exact: true })
+
+  const openEditor = async (page: Page) => {
+    await hydrate(page)
+    await editButton(page).click()
+    await expect(editor(page)).toBeVisible()
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/randomizer')
+  })
+
+  test('saves edited words, which survive a reload', async ({ page }) => {
+    await openEditor(page)
+    // The panel takes focus, not the first text box
+    await expect(editor(page)).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(word(page, 'Protein', 1)).toBeFocused()
+
+    await word(page, 'Protein', 1).fill('Tempeh')
+    await editor(page).getByRole('button', { name: 'Save' }).click()
+
+    await expect(editor(page)).toBeHidden()
+    await expect(editButton(page)).toBeFocused()
+    await expect(wheel(page, 'Protein')).toHaveAccessibleName(/Tempeh$/)
+    await expect(summary(page)).toBeEmpty()
+
+    await page.reload()
+    await expect(wheel(page, 'Protein')).toHaveAccessibleName(/Tempeh$/)
+    // The load guard is lifted once the saved words are in
+    await expect(page.locator('html')).not.toHaveAttribute('data-randomizer-words')
+    await expect(page.locator('.wheel__panel').first()).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)')
+  })
+
+  test('keeps each wheel between 1 and 10 words', async ({ page }) => {
+    await openEditor(page)
+    const protein = editor(page).getByRole('group', { name: /Protein/ })
+    const add = protein.getByRole('button', { name: 'Add word to Protein' })
+
+    for (let i = 0; i < 4; i++) await add.click()
+    await expect(protein).toContainText('10 / 10')
+    await expect(add).toBeHidden()
+    await expect(word(page, 'Protein', 10)).toBeFocused()
+
+    for (let i = 10; i > 1; i--)
+      await protein
+        .getByRole('button', { name: /^Remove/ })
+        .last()
+        .click()
+    await expect(protein).toContainText('1 / 10')
+    await expect(protein.getByRole('button', { name: /^Remove/ })).toHaveCount(0)
+  })
+
+  test('blocks saving a blank word and points to it', async ({ page }) => {
+    await openEditor(page)
+    await word(page, 'Style', 2).fill('   ')
+    await editor(page).getByRole('button', { name: 'Save' }).click()
+
+    await expect(editor(page)).toBeVisible()
+    await expect(word(page, 'Style', 2)).toBeFocused()
+    await expect(word(page, 'Style', 2)).toHaveAttribute('aria-invalid', 'true')
+    await expect(word(page, 'Style', 2)).toHaveAccessibleDescription(
+      'Enter a word or remove this box.'
+    )
+  })
+
+  test('stops words at 24 characters', async ({ page }) => {
+    await openEditor(page)
+    await word(page, 'Produce', 1).fill('a'.repeat(30))
+    await expect(word(page, 'Produce', 1)).toHaveValue('a'.repeat(24))
+  })
+
+  test('asks before discarding changes', async ({ page }) => {
+    await openEditor(page)
+    await word(page, 'Protein', 1).fill('Tempeh')
+
+    page.once('dialog', (dialog) => dialog.dismiss())
+    await editor(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(editor(page)).toBeVisible()
+
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.keyboard.press('Escape')
+    await expect(editor(page)).toBeHidden()
+    await expect(wheel(page, 'Protein')).toHaveAccessibleName(/Chicken thighs$/)
+  })
+
+  test('closes without asking when nothing changed', async ({ page }) => {
+    await openEditor(page)
+    page.once('dialog', () => {
+      throw new Error('should not ask')
+    })
+    await page.keyboard.press('Escape')
+    await expect(editor(page)).toBeHidden()
+  })
+
+  test('restoring defaults clears the saved words', async ({ page }) => {
+    await openEditor(page)
+    await word(page, 'Protein', 1).fill('Tempeh')
+    await editor(page).getByRole('button', { name: 'Save' }).click()
+    await expect(wheel(page, 'Protein')).toHaveAccessibleName(/Tempeh$/)
+
+    await editButton(page).click()
+    await editor(page).getByRole('button', { name: 'Restore defaults' }).click()
+    await expect(word(page, 'Protein', 1)).toHaveValue('Chicken thighs')
+    await editor(page).getByRole('button', { name: 'Save' }).click()
+
+    await expect(wheel(page, 'Protein')).toHaveAccessibleName(/Chicken thighs$/)
+    expect(await page.evaluate(() => localStorage.getItem('randomizer-words'))).toBeNull()
+  })
+
+  test('a one-word wheel spins and lands on its word', async ({ page }) => {
+    await openEditor(page)
+    const time = editor(page).getByRole('group', { name: /Time/ })
+    for (let i = 6; i > 1; i--)
+      await time
+        .getByRole('button', { name: /^Remove/ })
+        .last()
+        .click()
+    await editor(page).getByRole('combobox', { name: 'Time, word 1' }).selectOption('No limit')
+    await editor(page).getByRole('button', { name: 'Save' }).click()
+
+    await page.getByRole('button', { name: 'Spin', exact: true }).click()
+    await expect(summary(page)).toContainText('Time: No limit', { timeout: 10000 })
+    await expect(wheel(page, 'Time')).toHaveAccessibleName(/No limit$/)
+  })
+
+  test('picks times from a 20 to 60 minute dropdown, plus no limit', async ({ page }) => {
+    await openEditor(page)
+    const first = editor(page).getByRole('combobox', { name: 'Time, word 1' })
+
+    await expect(first).toHaveValue('30 min')
+    await expect(first.getByRole('option')).toHaveText([
+      '20 min',
+      '25 min',
+      '30 min',
+      '35 min',
+      '40 min',
+      '45 min',
+      '50 min',
+      '55 min',
+      '60 min',
+      'No limit'
+    ])
+    await expect(editor(page).getByRole('textbox', { name: /^Time/ })).toHaveCount(0)
+
+    // A new row starts on the first time not already on the wheel
+    await editor(page).getByRole('button', { name: 'Add word to Time' }).click()
+    await expect(editor(page).getByRole('combobox', { name: 'Time, word 7' })).toHaveValue('40 min')
+  })
+
+  test('lists each result on its own line', async ({ page }) => {
+    await hydrate(page)
+    const items = summary(page).getByRole('listitem')
+    await expect(items).toHaveText([
+      /^Protein: /,
+      /^Produce: /,
+      /^Equipment: /,
+      /^Style: /,
+      /^Time: /
+    ])
+
+    const tops = await items.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+    expect(new Set(tops).size).toBe(5)
+  })
+})

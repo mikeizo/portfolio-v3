@@ -1,5 +1,6 @@
 ---
 import { randomizerCategories } from '@/data/randomizer'
+import { WORDS_STORAGE_KEY } from '@/utils/randomizerWords'
 
 import Layout from '@/layouts/Layout.astro'
 import PageWrapper from '@/components/pages/PageWrapper.astro'
@@ -8,8 +9,24 @@ import Randomizer from '@/components/pages/randomizer/Randomizer.vue'
 
 <Layout>
   <PageWrapper title="The Randomizer" className="randomizer">
+    <!--
+      Runs before the wheels are drawn. Visitors with saved words see blank
+      wheels until those load, instead of a flash of the defaults. The island
+      clears the flag; the timeout stops the page staying blank if it can't.
+    -->
+    <script is:inline define:vars={{ storageKey: WORDS_STORAGE_KEY }}>
+      try {
+        if (localStorage.getItem(storageKey)) {
+          const html = document.documentElement
+          html.dataset.randomizerWords = 'loading'
+          setTimeout(() => delete html.dataset.randomizerWords, 3000)
+        }
+      } catch {
+        // Storage blocked: nothing saved to wait for
+      }
+    </script>
     <p class="randomizer__intro">
-      Spin the wheels to get your next cooking challenge.
+      Spin the wheels to get your next cooking challenge!
     </p>
     <Randomizer categories={randomizerCategories} client:load />
   </PageWrapper>

@@ -1,16 +1,19 @@
 <script setup lang="ts">
-  import { computed, ref } from 'vue'
+  import { computed, nextTick, onMounted, ref } from 'vue'
   import {
-    describeChallenge,
-    type RandomizerCategory,
-    type RandomizerCategoryId,
-    type RandomizerOption
-  } from '@/data/randomizer'
-  import { RotateCcw, Volume2, VolumeX } from '@lucide/vue'
+    copyWords,
+    defaultWords,
+    loadWords,
+    saveWords,
+    type WheelWords
+  } from '@/utils/randomizerWords'
+  import { Pencil, RotateCcw, Volume2, VolumeX } from '@lucide/vue'
   import { planSpins } from '@/utils/wheelPhysics'
+  import type { RandomizerCategory } from '@/data/randomizer'
   import { useTickSound } from '@/composables/useTickSound'
 
   import Wheel from '@/components/pages/randomizer/Wheel.vue'
+  import WordEditor from '@/components/pages/randomizer/WordEditor.vue'
 
   /** Wheels in the first row on phones; the rest go below */
   const FIRST_ROW_COUNT = 3
@@ -21,6 +24,18 @@
 
   const { isSoundOn, playTick, toggleSound, unlockSound } = useTickSound()
 
+  const defaults = defaultWords(props.categories)
+  const words = ref<WheelWords>(copyWords(defaults))
+  /** Bumped on save so every wheel starts afresh with its new words */
+  const wordsVersion = ref(0)
+  const isEditorOpen = ref(false)
+  const hasSaveFailed = ref(false)
+  const editButtonRef = ref<HTMLButtonElement | null>(null)
+
+  const wheelCategories = computed(() =>
+    props.categories.map((category) => ({ ...category, options: words.value[category.id] }))
+  )
+
   const wheelRefs = ref<InstanceType<typeof Wheel>[]>([])
   const slots = ref(props.categories.map(() => 0))
   const moving = ref(props.categories.map(() => false))
@@ -28,7 +43,7 @@
   const isResetting = ref(false)
 
   const rows = computed(() => {
-    const wheels = props.categories.map((category, index) => ({ category, index }))
+    const wheels = wheelCategories.value.map((category, index) => ({ category, index }))
     return [wheels.slice(0, FIRST_ROW_COUNT), wheels.slice(FIRST_ROW_COUNT)]
   })
 
@@ -36,13 +51,12 @@
   const canReset = computed(() => !isResetting.value && (hasSpun.value || isSpinning.value))
 
   const summary = computed(() => {
-    if (!hasSpun.value || isSpinning.value) return ''
+    if (!hasSpun.value || isSpinning.value) return []
 
-    const picks = Object.fromEntries(
-      props.categories.map(({ id, options }, index) => [id, options[slots.value[index]]])
-    ) as Record<RandomizerCategoryId, RandomizerOption>
-
-    return describeChallenge(picks)
+    return wheelCategories.value.map(({ title, options }, index) => ({
+      title,
+      word: options[slots.value[index]]
+    }))
   })
 
   const setWheelRef = (wheel: unknown, index: number) => {
@@ -66,9 +80,11 @@
     if (isSpinning.value) return
 
     unlockSound()
-    planSpins(props.categories.length).forEach((planned, index) => {
-      wheelRefs.value[index]?.spin(planned)
-    })
+    planSpins(wheelCategories.value.map(({ options }) => options.length)).forEach(
+      (planned, index) => {
+        wheelRefs.value[index]?.spin(planned)
+      }
+    )
   }
 
   const resetAll = () => {
@@ -86,6 +102,33 @@
     unlockSound()
   }
 
+  const closeEditor = async () => {
+    isEditorOpen.value = false
+    await nextTick()
+    editButtonRef.value?.focus()
+  }
+
+  const onSave = (saved: WheelWords) => {
+    hasSaveFailed.value = !saveWords(localStorage, saved, props.categories)
+    words.value = saved
+
+    // The old result may name words that no longer exist, so start over
+    wordsVersion.value++
+    wheelRefs.value = []
+    slots.value = props.categories.map(() => 0)
+    moving.value = props.categories.map(() => false)
+    hasSpun.value = false
+    isResetting.value = false
+    closeEditor()
+  }
+
+  onMounted(async () => {
+    words.value = loadWords(localStorage, props.categories)
+    await nextTick()
+    // Lifts the page's load guard now the right words are showing
+    delete document.documentElement.dataset.randomizerWords
+  })
+
   defineOptions({
     name: 'Randomizer'
   })
@@ -94,7 +137,7 @@
 <template>
   <div
     class="randomizer__machine"
-    :class="{ 'randomizer__machine--landed': summary }"
+    :class="{ 'randomizer__machine--landed': summary.length }"
   >
     <div
       v-for="(row, rowIndex) in rows"
@@ -103,7 +146,7 @@
     >
       <Wheel
         v-for="{ category, index } in row"
-        :key="category.id"
+        :key="`${category.id}-${wordsVersion}`"
         :ref="(wheel) => setWheelRef(wheel, index)"
         :category="category"
         :is-result-shown="hasSpun"
@@ -155,13 +198,50 @@
         aria-hidden="true"
       />
     </button>
+    <button
+      ref="editButtonRef"
+      class="randomizer__icon-btn"
+      type="button"
+      aria-label="Edit wheels"
+      aria-haspopup="dialog"
+      @click="isEditorOpen = true"
+    >
+      <Pencil
+        :size="20"
+        aria-hidden="true"
+      />
+    </button>
   </div>
   <p
+    v-if="hasSaveFailed"
+    class="randomizer__notice"
+    role="status"
+  >
+    This browser didn't let us save your words, so they'll go back to the defaults when you leave.
+  </p>
+  <div
     class="randomizer__summary"
     aria-live="polite"
   >
-    <template v-if="summary">
-      <strong class="randomizer__summary-label">Your challenge:</strong> {{ summary }}
+    <template v-if="summary.length">
+      <strong class="randomizer__summary-label">Your challenge:</strong>
+      <ul class="randomizer__summary-list">
+        <li
+          v-for="{ title, word } in summary"
+          :key="title"
+          class="randomizer__summary-item"
+        >
+          <span class="randomizer__summary-category">{{ title }}:</span> {{ word }}
+        </li>
+      </ul>
     </template>
-  </p>
+  </div>
+  <WordEditor
+    :isOpen="isEditorOpen"
+    :categories="categories"
+    :words="words"
+    :defaults="defaults"
+    @close="closeEditor"
+    @save="onSave"
+  />
 </template>

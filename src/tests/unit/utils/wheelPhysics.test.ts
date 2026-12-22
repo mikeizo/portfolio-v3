@@ -6,7 +6,6 @@ import {
   release,
   restAt,
   returnToStart,
-  SLOT_COUNT,
   slotAt,
   speedForTravel,
   step,
@@ -31,10 +30,16 @@ const run = (start: WheelState, frame = FRAME) => {
 
 describe('slotAt', () => {
   it('wraps in both directions', () => {
-    expect(slotAt(0)).toBe(0)
-    expect(slotAt(7)).toBe(1)
-    expect(slotAt(-1)).toBe(5)
-    expect(slotAt(-12)).toBe(0)
+    expect(slotAt(0, 6)).toBe(0)
+    expect(slotAt(7, 6)).toBe(1)
+    expect(slotAt(-1, 6)).toBe(5)
+    expect(slotAt(-12, 6)).toBe(0)
+  })
+
+  it('works for any number of words', () => {
+    expect(slotAt(5, 1)).toBe(0)
+    expect(slotAt(13, 10)).toBe(3)
+    expect(slotAt(-1, 7)).toBe(6)
   })
 })
 
@@ -89,24 +94,36 @@ describe('nudge', () => {
 
 describe('returnToStart', () => {
   it('rolls back to the first word by the shorter way round', () => {
-    expect(run(returnToStart(restAt(2))).position).toBe(0)
-    expect(run(returnToStart(restAt(5))).position).toBe(6)
-    expect(slotAt(run(returnToStart(release(10.4, 30))).position)).toBe(0)
+    expect(run(returnToStart(restAt(2), 6)).position).toBe(0)
+    expect(run(returnToStart(restAt(5), 6)).position).toBe(6)
+    expect(slotAt(run(returnToStart(release(10.4, 30), 6)).position, 6)).toBe(0)
+  })
+
+  it('lands on the first word whatever the number of words', () => {
+    for (let slotCount = 1; slotCount <= 10; slotCount++) {
+      expect(slotAt(run(returnToStart(restAt(23), slotCount)).position, slotCount)).toBe(0)
+    }
   })
 })
 
 describe('random spins', () => {
-  it('gives every word the same chance', () => {
-    const draws = 1200
-    const counts = Array.from({ length: SLOT_COUNT }, () => 0)
+  it('gives every word the same chance, for 1 to 10 words', () => {
+    // Divisible by every count from 1 to 10
+    const draws = 2520
 
-    for (let i = 0; i < draws; i++) {
-      // Evenly spaced draws stand in for a uniform random source
-      const travel = randomTravel(WHEEL_FEEL.singleTravel, () => (i + 0.5) / draws)
-      counts[slotAt(run(release(0, -speedForTravel(travel))).position)]++
+    for (let slotCount = 1; slotCount <= 10; slotCount++) {
+      const counts = Array.from({ length: slotCount }, () => 0)
+
+      for (let i = 0; i < draws; i++) {
+        // Evenly spaced draws stand in for a uniform random source
+        const travel = randomTravel(WHEEL_FEEL.singleTravel, slotCount, () => (i + 0.5) / draws)
+        counts[slotAt(run(release(0, -speedForTravel(travel))).position, slotCount)]++
+      }
+
+      for (const count of counts) {
+        expect(Math.abs(count - draws / slotCount)).toBeLessThanOrEqual(1)
+      }
     }
-
-    expect(counts).toEqual(Array.from({ length: SLOT_COUNT }, () => draws / SLOT_COUNT))
   })
 
   it('stops the wheels left to right, within the speed cap, whatever the draws', () => {
@@ -118,7 +135,9 @@ describe('random spins', () => {
     }
 
     for (let round = 0; round < 300; round++) {
-      const spins = planSpins(5, random)
+      // A different mix of word counts every round
+      const slotCounts = Array.from({ length: 5 }, () => 1 + Math.floor(random() * 10))
+      const spins = planSpins(slotCounts, random)
       const stops = spins.map(
         ({ travel, delay }) => delay + run(release(0, -speedForTravel(travel))).seconds
       )

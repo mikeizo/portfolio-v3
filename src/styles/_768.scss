@@ -211,9 +211,23 @@
       margin-top: 1.5rem;
     }
 
-    &__summary {
-      min-height: 3lh;
+    &__controls {
+      gap: 1rem;
     }
+
+    &__spin {
+      padding-inline: 3rem;
+    }
+
+    &__icon-btn {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  .word-editor__restore {
+    flex-basis: auto;
+    margin-right: auto;
   }
 
   .wheel {

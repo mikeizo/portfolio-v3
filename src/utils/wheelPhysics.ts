@@ -7,9 +7,6 @@
  * speed, never on the frame rate.
  */
 
-/** Number of distinct words on a wheel */
-export const SLOT_COUNT = 6
-
 /** Tune the feel of the wheels here */
 export const WHEEL_FEEL = {
   /** Fraction of speed lost per second while coasting; lower spins longer */
@@ -58,9 +55,12 @@ export const restAt = (position: number): WheelState => ({
   pull: 0
 })
 
-/** The slot (0-5) sitting between the arrows at a given position */
-export const slotAt = (position: number): number =>
-  ((Math.round(position) % SLOT_COUNT) + SLOT_COUNT) % SLOT_COUNT
+/** Remainder that is never negative, for wrapping around a wheel */
+export const wrap = (value: number, size: number): number => ((value % size) + size) % size
+
+/** The word (0 to slotCount - 1) sitting between the arrows at a given position */
+export const slotAt = (position: number, slotCount: number): number =>
+  wrap(Math.round(position), slotCount)
 
 const settleInto = (
   target: number,
@@ -105,9 +105,9 @@ export const nudge = (state: WheelState, slots: number): WheelState => {
 }
 
 /** Rolls a wheel back to its first word, whichever way round is shorter */
-export const returnToStart = (state: WheelState): WheelState =>
+export const returnToStart = (state: WheelState, slotCount: number): WheelState =>
   settleInto(
-    Math.round(state.position / SLOT_COUNT) * SLOT_COUNT,
+    Math.round(state.position / slotCount) * slotCount,
     state.position,
     0,
     WHEEL_FEEL.nudgePull
@@ -121,10 +121,13 @@ export const speedForTravel = (travel: number): number => {
 
 /**
  * A random distance of at least `minTravel`. The range spans exactly one full
- * set of words, which is what gives every word the same chance.
+ * set of the wheel's words, which is what gives every word the same chance.
  */
-export const randomTravel = (minTravel: number, random: () => number = Math.random): number =>
-  minTravel + random() * SLOT_COUNT
+export const randomTravel = (
+  minTravel: number,
+  slotCount: number,
+  random: () => number = Math.random
+): number => minTravel + random() * slotCount
 
 const settle = (state: WheelState, seconds: number): WheelState => {
   const { target, pull } = state
@@ -183,11 +186,15 @@ const spinSeconds = (travel: number): number => {
  * would stop too soon after its neighbor starts later instead, which leaves the
  * word it lands on untouched.
  */
-export const planSpins = (count: number, random: () => number = Math.random): PlannedSpin[] => {
+export const planSpins = (
+  slotCounts: number[],
+  random: () => number = Math.random
+): PlannedSpin[] => {
   let previousStop = -Infinity
 
-  return Array.from({ length: count }, (_, index) => {
-    const travel = randomTravel(WHEEL_FEEL.firstTravel + index * WHEEL_FEEL.staggerTravel, random)
+  return slotCounts.map((slotCount, index) => {
+    const minTravel = WHEEL_FEEL.firstTravel + index * WHEEL_FEEL.staggerTravel
+    const travel = randomTravel(minTravel, slotCount, random)
     const duration = spinSeconds(travel)
     const delay = Math.max(
       index * WHEEL_FEEL.staggerDelay,

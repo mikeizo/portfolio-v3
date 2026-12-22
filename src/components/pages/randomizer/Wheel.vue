@@ -7,16 +7,17 @@
     release,
     restAt,
     returnToStart,
-    SLOT_COUNT,
     slotAt,
     speedForTravel,
     step,
-    WHEEL_FEEL
+    WHEEL_FEEL,
+    wrap
   } from '@/utils/wheelPhysics'
   import type { RandomizerCategory } from '@/data/randomizer'
 
-  // Each word appears twice: a 12-sided drum looks round, a 6-sided one blocky
-  const PANEL_COUNT = SLOT_COUNT * 2
+  // Always 12 sides, whatever the number of words, so every wheel looks equally
+  // round. Panels pick their word from where they are as the drum turns.
+  const PANEL_COUNT = 12
   const PANEL_ANGLE = 360 / PANEL_COUNT
   /** Movement in pixels that turns a press into a drag */
   const DRAG_THRESHOLD = 6
@@ -40,16 +41,33 @@
   const buttonRef = ref<HTMLButtonElement | null>(null)
   const drumRef = ref<HTMLElement | null>(null)
   const isMoving = ref(false)
-  const restingPanel = ref(0)
+  /** Whole-number position nearest the arrows; changes once per word passed */
+  const centerSlot = ref(0)
 
-  const panels = computed(() =>
-    Array.from({ length: PANEL_COUNT }, (_, index) => ({
-      label: props.category.options[index % SLOT_COUNT].label,
-      transform: `rotateX(${-index * PANEL_ANGLE}deg) translateZ(var(--drum-radius))`
-    }))
+  const slotCount = computed(() => props.category.options.length)
+  const greatestCommonDivisor = (a: number, b: number): number =>
+    b === 0 ? a : greatestCommonDivisor(b, a % b)
+  /** After this many slots both the drum and the word order repeat */
+  const period = computed(
+    () => (PANEL_COUNT * slotCount.value) / greatestCommonDivisor(PANEL_COUNT, slotCount.value)
   )
 
-  const currentLabel = computed(() => panels.value[restingPanel.value].label)
+  const panels = computed(() =>
+    Array.from({ length: PANEL_COUNT }, (_, index) => {
+      // The slot this panel shows: the one nearest the front that lands on it.
+      // The swap happens directly behind the drum, where nobody can see it.
+      const slot = index + PANEL_COUNT * Math.round((centerSlot.value - index) / PANEL_COUNT)
+      return {
+        label: props.category.options[wrap(slot, slotCount.value)],
+        transform: `rotateX(${-index * PANEL_ANGLE}deg) translateZ(var(--drum-radius))`
+      }
+    })
+  )
+
+  const frontPanel = computed(() => wrap(centerSlot.value, PANEL_COUNT))
+  const currentLabel = computed(
+    () => props.category.options[slotAt(centerSlot.value, slotCount.value)]
+  )
 
   let wheel = restAt(0)
   let frameId = 0
@@ -64,6 +82,7 @@
   const moveTo = (next: typeof wheel) => {
     const hasTicked = Math.round(next.position) !== Math.round(wheel.position)
     wheel = next
+    centerSlot.value = Math.round(wheel.position)
     // Written straight to the DOM: re-rendering five wheels every frame is wasteful
     if (drumRef.value) {
       drumRef.value.style.transform = `translateZ(calc(var(--drum-radius) * -1)) rotateX(${wheel.position * PANEL_ANGLE}deg)`
@@ -92,11 +111,10 @@
     }
 
     // Keep the position small so precision never drifts over a long session
-    const panel = ((wheel.position % PANEL_COUNT) + PANEL_COUNT) % PANEL_COUNT
-    wheel = restAt(panel)
-    restingPanel.value = panel
+    wheel = restAt(wrap(wheel.position, period.value))
+    centerSlot.value = wheel.position
     isMoving.value = false
-    emit('stop', slotAt(panel))
+    emit('stop', slotAt(wheel.position, slotCount.value))
   }
 
   const animate = (next: typeof wheel) => {
@@ -119,7 +137,7 @@
 
   const reset = () => {
     press = null
-    animate(returnToStart(wheel))
+    animate(returnToStart(wheel, slotCount.value))
   }
 
   const onPointerDown = (event: PointerEvent) => {
@@ -184,7 +202,7 @@
     if (isMoving.value) return
 
     emit('press')
-    spin({ travel: randomTravel(WHEEL_FEEL.singleTravel), delay: 0 })
+    spin({ travel: randomTravel(WHEEL_FEEL.singleTravel, slotCount.value), delay: 0 })
   }
 
   const onArrowKey = (slots: number) => {
@@ -232,7 +250,7 @@
           v-for="(panel, index) in panels"
           :key="index"
           class="wheel__panel"
-          :class="{ 'wheel__panel--won': isResultShown && !isMoving && index === restingPanel }"
+          :class="{ 'wheel__panel--won': isResultShown && !isMoving && index === frontPanel }"
           :style="{ transform: panel.transform }"
         >
           {{ panel.label }}
