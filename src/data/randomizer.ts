@@ -20,27 +20,27 @@ export const randomizerCategories: RandomizerCategory[] = [
   {
     id: 'protein',
     title: 'Protein',
-    options: ['Chicken thighs', 'Shrimp', 'Pork chops', 'Salmon', 'Tofu', 'Ground beef']
+    options: ['Turkey', 'Steak', 'Chicken', 'Shrimp', 'Salmon', 'Tofu', 'Bison', 'Pork', 'Lamb']
   },
   {
     id: 'produce',
     title: 'Produce',
-    options: ['Mushrooms', 'Sweet potato', 'Broccoli', 'Bell peppers', 'Spinach', 'Corn']
+    options: ['Mushrooms', 'Sweet potatoes', 'Broccoli', 'Bok Choy', 'Spinach', 'Shallots', 'Zucchini', 'Carrots', 'Peppers']
   },
   {
     id: 'equipment',
     title: 'Equipment',
-    options: ['Cast iron pan', 'Grill', 'Air fryer', 'Blender', 'Sheet pan', 'Dutch oven']
+    options: ['Grill pan', 'Wok', 'Air fryer', 'Slow cooker', 'Sheet pan', 'Blender']
   },
   {
     id: 'style',
     title: 'Style',
-    options: ['Italian', 'Mexican', 'Thai', 'Comfort food', 'Street food', 'Breakfast']
+    options: ['Italian', 'Mexican', 'Thai', 'Comfort food', 'Smashed', 'Fried', 'Breakfast', 'Sweet & Savory']
   },
   {
     id: 'time',
     title: 'Time',
-    options: ['30 min', '45 min', '20 min', '60 min', '35 min', '25 min'],
+    options: [...TIME_CHOICES],
     choices: TIME_CHOICES
   }
 ]
