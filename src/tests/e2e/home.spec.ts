@@ -33,4 +33,24 @@ test.describe('home page', () => {
     await expect(link).toBeVisible()
     await expect(link).toHaveAttribute('href', /\/work$/)
   })
+
+  test('keeps the same background canvas when the theme changes', async ({ page }) => {
+    const canvas = page.locator('canvas.home__background')
+    const themeButton = page.getByRole('button', { name: /switch to .* theme/i })
+
+    // The renderer sets an inline size, so this also proves the scene started
+    await expect(canvas).toHaveAttribute('style', /width/)
+    await canvas.evaluate((element) => element.setAttribute('data-original', ''))
+
+    const theme = await page.locator('html').getAttribute('data-theme')
+    await expect(async () => {
+      await themeButton.click()
+      await expect(page.locator('html')).not.toHaveAttribute('data-theme', theme!, {
+        timeout: 500
+      })
+    }).toPass()
+
+    await expect(canvas).toHaveCount(1)
+    await expect(canvas).toHaveAttribute('data-original', '')
+  })
 })

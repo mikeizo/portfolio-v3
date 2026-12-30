@@ -7,13 +7,13 @@ import Icon from '@/components/Icon.vue'
 import Layout from '@/layouts/Layout.astro'
 
 const [settings] = (await fetchData('settings')) ?? []
-const title = settings?.title ? splitText(settings.title) : ''
-const subtitle = settings?.subtitle ? splitText(settings.subtitle, 0.5) : ''
+const title = settings?.title ? splitText(settings.title, 0.5) : ''
+const subtitle = settings?.subtitle ? splitText(settings.subtitle, 1) : ''
 const git = settings.git ?? ''
 ---
 
 <Layout>
-  <Background client:idle />
+  <Background client:load />
   <div class="page wrapper">
     <div class="page_content home">
       <h1 set:html={title} />
