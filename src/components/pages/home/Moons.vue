@@ -13,6 +13,8 @@
     Scene,
     ShaderMaterial,
     SphereGeometry,
+    Vector2,
+    Vector3,
     WebGLRenderer
   } from 'three'
   import { onMounted, onUnmounted, ref, watch } from 'vue'
@@ -25,11 +27,14 @@
   const MOON_COUNT = 12
   const ORBIT_X = 14
   const ORBIT_Z = 10
+  const ORBIT_Z_BACK = 14 // The far half reaches further, to pass above the headings
   const CAMERA_DISTANCE = 30
   const CAMERA_ELEVATION = 34 // Degrees above the orbit
   const FRAMED_ASPECT = 1.6 // Narrower viewports zoom out to keep the orbit in view...
-  const MIN_FRAMED_ASPECT = 1.05 // ...until here, then crop its sides to clear the text
+  const MIN_FRAMED_ASPECT = 1.2 // ...until here, then crop its sides to clear the text
+  const ORBIT_TILT = 12 // Degrees, lowering the left side and raising the right
   const ORBIT_SECONDS = 150
+  const PLANET_SPEED = 0.02 // Share of half the viewport travelled per second
   const INTRO_SECONDS = 3.4
   const THEME_FADE_SECONDS = 0.5
   const GLOW_DROP = 2.2
@@ -75,6 +80,7 @@
     uDust: { value: 0 },
     uCore: { value: 0 },
     uReveal: { value: 0 },
+    uPlanetLight: { value: new Vector2(0, 1) },
     uPixelRatio: { value: 1 }
   }
 
@@ -139,6 +145,7 @@
   const planetFragmentShader = `
     uniform float uTheme;
     uniform float uReveal;
+    uniform vec2 uPlanetLight;
     varying vec3 vNormal;
     varying vec3 vToCamera;
 
@@ -148,7 +155,7 @@
       vec3 viewNormal = mat3(viewMatrix) * normal;
 
       float rim = pow(1.0 - facing, 9.0) + pow(1.0 - facing, 3.0) * 0.05;
-      rim *= smoothstep(0.6, 1.0, dot(viewNormal.xy, normalize(vec2(-0.3, 1.0))));
+      rim *= smoothstep(0.6, 1.0, dot(viewNormal.xy, uPlanetLight));
 
       vec3 dark = mix(vec3(0.05), vec3(0.88, 0.86, 0.93), rim * 0.42);
       vec3 pale = mix(vec3(1.0), vec3(0.5, 0.58, 0.7), rim * 0.6);
@@ -392,6 +399,7 @@
   function createScene(): void {
     scene = new Scene()
     system = new Group()
+    system.rotation.z = MathUtils.degToRad(ORBIT_TILT)
     scene.add(system)
 
     dust = createSpecks(DUST_COUNT, createDustSpeck)
@@ -440,16 +448,36 @@
     camera.updateMatrixWorld()
   }
 
-  /** Pin the planet to the bottom right corner of the viewport. */
-  function placePlanet(): void {
+  /**
+   * Drift the planet along the front of its own, much wider orbit, in the same
+   * direction as the moons. It settles in the bottom right corner as the intro
+   * ends, dips as it crosses the foreground, then leaves on the left. The rest of
+   * that orbit is out of view, so it goes straight back to the right-hand side.
+   */
+  function placePlanet(time: number, settle: number): void {
     const depth = CAMERA_DISTANCE * 0.9
     const halfHeight = (Math.tan(MathUtils.degToRad(camera.fov / 2)) * depth) / camera.zoom
     const halfWidth = halfHeight * camera.aspect
-    const radius = Math.max(halfWidth, halfHeight) * 0.8
+    const span = Math.max(halfWidth, halfHeight)
+    const radius = span * 0.8
+
+    const settledX = halfWidth * 0.85
+    const offscreenX = halfWidth + radius * 1.5
+    const travelled = (time - INTRO_SECONDS) * PLANET_SPEED - settle * 0.12
+    const x =
+      MathUtils.euclideanModulo(settledX - travelled * span + offscreenX, offscreenX * 2) -
+      offscreenX
+
+    // Height along the orbit, relative to where it settles
+    const curve = (position: number) => 1 - Math.sqrt(1 - (position / (span * 3)) ** 2)
+    const y = -halfHeight * 0.72 - radius + (curve(x) - curve(settledX)) * span * 1.5
 
     planet.scale.setScalar(radius)
-    planet.position.set(halfWidth * 0.85, -halfHeight * 0.72 - radius, -depth)
+    planet.position.set(x, y, -depth)
     camera.localToWorld(planet.position)
+
+    // Light the edge that faces the core
+    uniforms.uPlanetLight.value.set(-x * 0.45, -y).normalize()
   }
 
   function onResize(): void {
@@ -457,14 +485,20 @@
     const { innerWidth: width, innerHeight: height } = window
 
     camera.aspect = width / height
-    camera.zoom = MathUtils.clamp(camera.aspect, MIN_FRAMED_ASPECT, FRAMED_ASPECT) / FRAMED_ASPECT
+    const framed = MathUtils.clamp(camera.aspect, MIN_FRAMED_ASPECT, FRAMED_ASPECT) / FRAMED_ASPECT
+
+    // The headings scale with the width up to about 900px, so on short screens
+    // the orbit has to grow with them to stay clear.
+    const clearsText = Math.min((Math.min(width, 900) * 0.95) / height, 1.2)
+    camera.zoom = Math.max(framed, clearsText)
     camera.updateProjectionMatrix()
     renderer.setSize(width, height)
 
-    placePlanet()
-
     // Drop the galaxy below the headings so its bright core never sits behind them
-    galaxy.position.set(0, -GLOW_DROP / camera.zoom, 0).applyQuaternion(camera.quaternion)
+    galaxy.position
+      .set(0, -GLOW_DROP / camera.zoom, 0)
+      .applyQuaternion(camera.quaternion)
+      .applyAxisAngle(new Vector3(0, 0, 1), -system.rotation.z)
 
     if (reducedMotion) render()
   }
@@ -480,21 +514,20 @@
     uniforms.uCore.value = MathUtils.smoothstep(time, 0.2, INTRO_SECONDS)
     uniforms.uReveal.value = MathUtils.smoothstep(time, 1.3, INTRO_SECONDS)
 
-    // The moons sweep into place during the intro, then keep drifting
+    // Everything sweeps into place during the intro, then keep drifting
     const settle = Math.pow(1 - Math.min(time / INTRO_SECONDS, 1), 3)
     const rotation = (time / ORBIT_SECONDS) * Math.PI * 2 - settle * 0.9
 
     moonVariations.forEach(({ angle, height, size }, i) => {
-      placeholder.position.set(
-        Math.cos(angle + rotation) * ORBIT_X,
-        height,
-        Math.sin(angle + rotation) * ORBIT_Z
-      )
+      const x = Math.cos(angle + rotation)
+      const z = Math.sin(angle + rotation)
+      placeholder.position.set(x * ORBIT_X, height, z * (z < 0 ? ORBIT_Z_BACK : ORBIT_Z))
       placeholder.scale.setScalar(size)
       placeholder.updateMatrix()
       moons.setMatrixAt(i, placeholder.matrix)
     })
     moons.instanceMatrix.needsUpdate = true
+    placePlanet(time, settle)
 
     renderer?.render(scene, camera)
   }
